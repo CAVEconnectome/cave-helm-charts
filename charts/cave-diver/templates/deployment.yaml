@@ -1,6 +1,6 @@
 {{- $raw := .Values.caveDiver.tag | default .Chart.AppVersion -}}
 {{- $tag := ternary $raw (printf "v%s" $raw) (hasPrefix "v" $raw) -}}
-{{- $pool := .Values.caveDiver.nodePool | default .Values.cluster.standardPool -}}
+{{- $pool := .Values.caveDiver.nodePool | default .Values.cluster.lightweightPool -}}
 {{- $gs := required "A valid .cluster.globalServer is required!" .Values.cluster.globalServer -}}
 {{- $gcs := .Values.caveDiver.gcs -}}
 {{- $textFiles := .Values.caveDiver.deploymentConfig.files | default (dict) -}}
@@ -123,6 +123,8 @@ spec:
               value: {{ .Values.caveDiver.gracefulTimeout | default 90 | quote }}
             - name: CDV_KEEPALIVE
               value: {{ .Values.caveDiver.keepAlive | default 75 | quote }}
+            - name: CDV_CACHE_MEMORY_BUDGET_MB
+              value: {{ .Values.caveDiver.cacheMemoryBudgetMb | default 256 | quote }}
             {{- if .Values.caveDiver.allowEmptyConfig }}
             - name: CDV_ALLOW_EMPTY_CONFIG
               value: "1"

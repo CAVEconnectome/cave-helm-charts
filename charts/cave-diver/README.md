@@ -71,8 +71,13 @@ chart supplies no service credential and there is none to configure.
 - **Probes tolerate a busy pod.** Health is served from the same thread pool
   as user requests. Readiness allows a few slow answers; liveness is slower
   again, because a restart discards every cache and ticket on the pod.
-- **Memory.** The caches are bounded by entry count, not bytes. The default
-  limit is 6Gi; size it for the datastacks served.
+- **Memory.** `cacheMemoryBudgetMb` (256) caps all in-process caches
+  together; the least-recently-used entry is evicted over it. The default
+  1Gi limit assumes that budget (about 180 MB idle plus ~2.3x the cached
+  bytes). Raise the two together.
+- **Node pool.** Defaults to `cluster.lightweightPool`, with the dash apps.
+  The in-process caches front the GCS cache, so losing a pod to preemption
+  costs re-reads only; enable `caveDiver.gcs` for that to hold.
 - **Cookie session affinity** (Ingress) pins a browser to a pod so its poll
   finds its ticket. Cookie — not ClientIP — so institutional-NAT users (one
   shared egress IP) still spread across pods, and throughput is unaffected.
