@@ -1,0 +1,126 @@
+cluster:
+  # required to fill in or choose
+  globalServer: ""        # bare hostname, e.g. global.daf-apis.com
+  environment: ""
+  domainName: ""
+  cluster_prefix: ""
+  cluster: ""
+  googleProject: ""
+  googleRegion: "us-east1"
+  googleZone: "us-east1-b"
+  # likely fine as defaults
+  lightweightPool: "lightweight-pool"
+  meshPool: "mesh-pool"
+  standardPool: "standard-pool"
+  dockerRegistry: "docker.io/caveconnectome"
+  dns_entries: []
+
+caveDiver:
+  # image tag; defaults to Chart.appVersion if empty
+  tag: ""
+
+  # Existing Kubernetes ServiceAccount used by the pod. The Terraform module
+  # creates and annotates one for GKE Workload Identity whenever a GCS bucket
+  # is configured. Empty uses the namespace's default ServiceAccount.
+  serviceAccountName: ""
+
+  # Node pool to schedule on. Empty → cluster.standardPool. cave-diver is
+  # memory-heavy (pandas / plotly / cached synapse frames), so the standard
+  # pool is the right default.
+  nodePool: ""
+
+  # --- Concurrency / scaling ---
+  # CDV_WORKERS MUST stay 1: the stale-while-revalidate poll-ticket store, the
+  # L1 caches, and the revalidation thread pool all live in one process's
+  # memory (a /decorations/poll must reach the process that minted its
+  # ticket). Per-pod concurrency comes from THREADS (gunicorn gthread); scale
+  # OUT with pods (CPU-based autoscaling), never with workers.
+  workers: 1
+  threads: 8
+  timeout: 120          # gunicorn worker timeout (s); cold CAVE calls stack to 30s+
+  # Idle keep-alive (s) on connections from the ingress. Must EXCEED
+  # ingress-nginx's upstream keep-alive (60s default): if the app closes an
+  # idle connection first, nginx can reuse it at the same instant and the
+  # user gets a 502. gunicorn's own default is 2s.
+  keepAlive: 75
+  # Shutdown sequence: preStop sleep (endpoint removal propagates, so the
+  # ingress stops sending new requests) -> SIGTERM -> gunicorn drains for
+  # gracefulTimeout -> worker-exit hook flushes cache writers. The chart
+  # rejects values where terminationGracePeriodSeconds does not exceed
+  # preStopSeconds + gracefulTimeout.
+  preStopSeconds: 10
+  gracefulTimeout: 90   # let in-flight requests finish after SIGTERM
+  terminationGracePeriodSeconds: 120
+  # Two by default: caches and poll tickets are per-pod, so with one replica
+  # every rollout or node drain is a full cold start for every user. Never 0.
+  minReplicas: 2
+  maxReplicas: 10
+  cpuTarget: 80
+  keda:
+    enabled: true
+    pollingSeconds: 30
+    cooldownSeconds: 60
+
+  # The in-process caches are bounded by entry count, not bytes, and a single
+  # large decoration table can hold tens of MB. Size the limit for the
+  # datastacks served; an OOM kill loses every cache and poll ticket on the pod.
+  resources:
+    requests:
+      memory: 2Gi
+      cpu: 500m
+    limits:
+      memory: 6Gi        # no CPU limit — let it burst, autoscale on utilization
+
+  ingress:
+    # Upper bounds on one request. Cold CAVE queries on a heavily connected
+    # neuron take tens of seconds; gunicorn's `timeout` is the real limit and
+    # these only need to sit above it.
+    proxyReadTimeout: 600
+    proxySendTimeout: 360
+    proxyBodySize: "10m"
+
+  # --- Optional GCS L2 cache ---
+  # Off by default → L1-only (per-pod in-process cache). When enabled, the
+  # decoration mat caches + synapse-df cache persist to GCS so a cold pod warms
+  # in ~30ms instead of a multi-second CAVE refetch. Auth uses ADC: normally
+  # GKE Workload Identity, with credentialsSecret as a legacy fallback.
+  gcs:
+    enabled: false
+    bucket: ""
+    prefix: "cache/"
+    project: ""          # optional billing/quota project for every GCS source
+
+  # Dataset-managed content changes independently of the deployment. Recipes
+  # are read from <contentBaseUri>/recipes/<datastack>/*.yaml; feature-table
+  # manifests use <featureTablesBaseUri>/feature_tables/<datastack>/*.yaml.
+  # Both accept file:// or gs://. Empty falls back to deployment content for
+  # recipes and /app/config for feature tables.
+  contentBaseUri: ""
+  featureTablesBaseUri: ""
+
+  # Optional legacy key-secret fallback. Prefer serviceAccountName + GKE
+  # Workload Identity. When set, this existing Secret is mounted and
+  # GOOGLE_APPLICATION_CREDENTIALS points to credentialsFilename.
+  credentialsSecret: ""
+  credentialsFilename: "google-secret.json"
+
+  # --- Optional CDV_* passthroughs ---
+  defaultDatastack: ""   # CDV_DEFAULT_DATASTACK
+  corsOrigins: ""        # CDV_CORS_ORIGINS (comma-separated)
+  spelunkerUrl: ""       # CDV_SPELUNKER_URL
+
+  # Deployment-owned config projected at /app/config. Keys are relative paths
+  # in the app's normal config tree, e.g. datastacks/foo.yaml,
+  # aligned_volumes/foo.yaml, recipes/foo/default.yaml, or
+  # examples/foo/example.yaml. Values are file contents, normally populated in
+  # a deployment-specific Helmfile values .gotmpl with `readFile`.
+  #
+  # The app refuses to start without at least one datastacks/<name>.yaml, so
+  # the chart fails the render instead of shipping a crash-looping pod. Set
+  # allowEmptyConfig only for a smoke test of the image itself.
+  allowEmptyConfig: false
+  deploymentConfig:
+    files: {}
+    # Binary values must already be base64 encoded. This is primarily for
+    # example thumbnails under examples/<datastack>/_assets/.
+    binaryFiles: {}

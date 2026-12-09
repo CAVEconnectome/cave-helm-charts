@@ -1,0 +1,13 @@
+# Voluntary disruptions (node drains, upgrades) may take one pod at a time.
+# Each pod holds its own caches and poll tickets, so draining several at once
+# turns routine node maintenance into a cold start for most users. With a
+# single replica this still permits the eviction rather than blocking a drain.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: cave-diver-pdb
+spec:
+  maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: cave-diver
