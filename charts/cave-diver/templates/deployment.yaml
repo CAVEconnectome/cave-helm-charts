@@ -1,6 +1,6 @@
 {{- $raw := .Values.caveDiver.tag | default .Chart.AppVersion -}}
 {{- $tag := ternary $raw (printf "v%s" $raw) (hasPrefix "v" $raw) -}}
-{{- $pool := .Values.caveDiver.nodePool | default .Values.cluster.lightweightPool -}}
+{{- $pool := .Values.caveDiver.nodePool | default .Values.cluster.standardPool -}}
 {{- $gs := required "A valid .cluster.globalServer is required!" .Values.cluster.globalServer -}}
 {{- $gcs := .Values.caveDiver.gcs -}}
 {{- $textFiles := .Values.caveDiver.deploymentConfig.files | default (dict) -}}

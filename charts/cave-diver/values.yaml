@@ -24,12 +24,18 @@ caveDiver:
   # is configured. Empty uses the namespace's default ServiceAccount.
   serviceAccountName: ""
 
-  # Node pool to schedule on. Empty → cluster.lightweightPool, alongside the
-  # dash apps. Those nodes are small and may be preemptible, which suits this
-  # service: its in-process caches are a bounded front for the GCS cache
-  # (cacheMemoryBudgetMb below), so a reclaimed pod only costs re-reads.
-  # Enable caveDiver.gcs for that to hold. Set to cluster.standardPool's name
-  # for datastacks whose working set needs more memory.
+  # Node pool to schedule on. Empty → cluster.standardPool.
+  #
+  # The pod needs a node with resources.requests.memory (768Mi) unrequested
+  # after the system daemonsets. An e2-small lightweight node does not have
+  # that: the pods stay Pending and the autoscaler reports
+  # "NotTriggerScaleUp ... Insufficient memory", because a new node would not
+  # fit one either. So the default is the standard pool.
+  #
+  # A preemptible pool with larger nodes (for example cluster.meshPool) suits
+  # this service well: the in-process caches are a bounded front for the GCS
+  # cache (cacheMemoryBudgetMb below), so a reclaimed pod only costs re-reads.
+  # Enable caveDiver.gcs for that to hold.
   nodePool: ""
 
   # --- Concurrency / scaling ---
@@ -66,11 +72,12 @@ caveDiver:
 
   # Byte limit shared by every in-process cache (CDV_CACHE_MEMORY_BUDGET_MB).
   # Over it, the least-recently-used entry is evicted and later re-read from
-  # GCS or CAVE. Size it with resources.limits.memory: measured on v1dd, the
-  # process uses about 180 MB idle plus roughly 2.3x the cached bytes (parsing
-  # and allocator overhead), so 256 MB of cache is ~770 MB resident, inside a
-  # 1Gi limit. A datastack's soma table and each decoration table are tens of
-  # MB apiece; a budget smaller than the tables in regular use just churns.
+  # GCS or CAVE. Raise it together with resources.limits.memory. Measured on
+  # v1dd with image 2.2.9 under a 1Gi limit: about 160 MiB idle, about
+  # 260 MiB with the soma table and four decoration tables cached (17 MB of
+  # cache), and a peak near 610 MiB with every allowed table attached and
+  # 8 concurrent requests (96 MB of cache). Tables are held as columns, a few
+  # MB each; most memory above the cache is the transient cost of a fetch.
   cacheMemoryBudgetMb: 256
   resources:
     requests:
