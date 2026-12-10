@@ -358,6 +358,17 @@ entries:
     urls:
     - https://github.com/CAVEconnectome/cave-helm-charts/releases/download/catalog-0.1.0/catalog-0.1.0.tgz
     version: 0.1.0
+  cave-diver:
+  - apiVersion: v1
+    appVersion: 2.2.9
+    created: "2026-12-10T21:50:13.979057913Z"
+    description: A Helm chart for CAVE Diver (connectivity + feature-explorer SPA
+      on Flask) on Kubernetes
+    digest: 32fb897a5023770ae172710888f8fc9245ddd689a51f8445d6598e1ec9787a03
+    name: cave-diver
+    urls:
+    - https://github.com/CAVEconnectome/cave-helm-charts/releases/download/cave-diver-0.1.0/cave-diver-0.1.0.tgz
+    version: 0.1.0
   cavecanary:
   - apiVersion: v2
     appVersion: 0.4.4
@@ -3441,4 +3452,4 @@ entries:
     urls:
     - https://github.com/CAVEconnectome/cave-helm-charts/releases/download/tourguide-0.2.1/tourguide-0.2.1.tgz
     version: 0.2.1
-generated: "2026-11-26T16:49:31.211576389Z"
+generated: "2026-12-10T21:50:13.979777243Z"
