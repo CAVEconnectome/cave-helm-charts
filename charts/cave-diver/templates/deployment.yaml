@@ -1,0 +1,228 @@
+{{- $raw := .Values.caveDiver.tag | default .Chart.AppVersion -}}
+{{- $tag := ternary $raw (printf "v%s" $raw) (hasPrefix "v" $raw) -}}
+{{- $pool := .Values.caveDiver.nodePool | default .Values.cluster.lightweightPool -}}
+{{- $gs := required "A valid .cluster.globalServer is required!" .Values.cluster.globalServer -}}
+{{- $gcs := .Values.caveDiver.gcs -}}
+{{- $textFiles := .Values.caveDiver.deploymentConfig.files | default (dict) -}}
+{{- $binaryFiles := .Values.caveDiver.deploymentConfig.binaryFiles | default (dict) -}}
+{{- $hasConfig := or (not (empty $textFiles)) (not (empty $binaryFiles)) -}}
+{{- $credentialsSecret := .Values.caveDiver.credentialsSecret | default "" -}}
+{{- $hasCredentials := not (empty $credentialsSecret) -}}
+{{- if ne (int (.Values.caveDiver.workers | default 1)) 1 -}}
+{{- fail "caveDiver.workers must be 1 because poll tickets and L1 caches are process-local" -}}
+{{- end -}}
+{{- $preStop := int (.Values.caveDiver.preStopSeconds | default 10) -}}
+{{- if le (int (.Values.caveDiver.terminationGracePeriodSeconds | default 120)) (add $preStop (int (.Values.caveDiver.gracefulTimeout | default 90))) -}}
+{{- fail "caveDiver.terminationGracePeriodSeconds must exceed caveDiver.preStopSeconds + caveDiver.gracefulTimeout so worker cleanup can finish" -}}
+{{- end -}}
+{{- $hasDatastack := false -}}
+{{- range $path, $_ := $textFiles -}}
+{{- if regexMatch "^datastacks/[^/]+\\.ya?ml$" $path -}}{{- $hasDatastack = true -}}{{- end -}}
+{{- end -}}
+{{- if and (not $hasDatastack) (not .Values.caveDiver.allowEmptyConfig) -}}
+{{- fail "caveDiver.deploymentConfig.files must contain at least one datastacks/<name>.yaml: the app refuses to start without one. Set caveDiver.allowEmptyConfig=true only to smoke-test the image." -}}
+{{- end -}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cave-diver
+spec:
+  # No `replicas` here — the ScaledObject / HPA owns the replica count.
+  # Bring the new pod up before taking an old one down: each pod's caches and
+  # poll tickets are its own, so losing capacity mid-rollout costs users cold
+  # requests.
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
+  selector:
+    matchLabels:
+      app: cave-diver
+  template:
+    metadata:
+      labels:
+        app: cave-diver
+      {{- if $hasConfig }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+      {{- end }}
+    spec:
+      {{- with .Values.caveDiver.serviceAccountName }}
+      serviceAccountName: {{ . | quote }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: "pool"
+          operator: "Equal"
+          value: "{{ $pool }}"
+          effect: "NoSchedule"
+      nodeSelector:
+        cloud.google.com/gke-nodepool: {{ $pool }}
+      # preStop sleeps while the endpoint is removed; gunicorn then drains
+      # requests for gracefulTimeout; its worker-exit hook stops background
+      # refreshers and flushes the shared L2 writer.
+      terminationGracePeriodSeconds: {{ .Values.caveDiver.terminationGracePeriodSeconds | default 120 }}
+      {{- if or $hasCredentials $hasConfig }}
+      volumes:
+      {{- if $hasCredentials }}
+        - name: google-cloud-key
+          secret:
+            secretName: {{ $credentialsSecret | quote }}
+      {{- end }}
+      {{- if $hasConfig }}
+        - name: deployment-config
+          configMap:
+            name: cave-diver-config
+            items:
+            {{- range $path, $_content := $textFiles }}
+              - key: text-{{ sha256sum $path | trunc 16 }}
+                path: {{ $path | quote }}
+            {{- end }}
+            {{- range $path, $_content := $binaryFiles }}
+              - key: binary-{{ sha256sum $path | trunc 16 }}
+                path: {{ $path | quote }}
+            {{- end }}
+      {{- end }}
+      {{- end }}
+      containers:
+        - name: cave-diver
+          image: {{ .Values.cluster.dockerRegistry }}/cave-diver:{{ $tag }}
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8000
+          lifecycle:
+            # Kubernetes sends SIGTERM and removes the pod from the Service
+            # endpoints at the same moment, but the ingress learns of the
+            # removal a few seconds later. Without this pause, requests routed
+            # in that gap hit a pod that has stopped accepting connections.
+            preStop:
+              exec:
+                command: ["sleep", {{ $preStop | quote }}]
+          env:
+            # --- Concurrency (see values.yaml: workers MUST stay 1) ---
+            - name: CDV_PORT
+              value: "8000"
+            - name: CDV_WORKERS
+              value: {{ .Values.caveDiver.workers | default 1 | quote }}
+            - name: CDV_THREADS
+              value: {{ .Values.caveDiver.threads | default 8 | quote }}
+            - name: CDV_TIMEOUT
+              value: {{ .Values.caveDiver.timeout | default 120 | quote }}
+            - name: CDV_GRACEFUL_TIMEOUT
+              value: {{ .Values.caveDiver.gracefulTimeout | default 90 | quote }}
+            - name: CDV_KEEPALIVE
+              value: {{ .Values.caveDiver.keepAlive | default 75 | quote }}
+            - name: CDV_CACHE_MEMORY_BUDGET_MB
+              value: {{ .Values.caveDiver.cacheMemoryBudgetMb | default 256 | quote }}
+            {{- if .Values.caveDiver.allowEmptyConfig }}
+            - name: CDV_ALLOW_EMPTY_CONFIG
+              value: "1"
+            {{- end }}
+            # --- CAVE / auth ---
+            # cluster.globalServer is a BARE HOSTNAME (e.g. global.daf-apis.com),
+            # matching the Terraform `global_server` var. GLOBAL_SERVER is the
+            # caveclient/middle-auth convention (host only); cave-diver's
+            # config.py normalizes it to https://<host> for the explicit
+            # caveclient server_address. The AUTH_* vars are what
+            # middle-auth-client reads, mirroring the tourguide chart verbatim.
+            - name: GLOBAL_SERVER
+              value: {{ $gs | quote }}
+            - name: AUTH_URI
+              value: {{ printf "%s/auth" $gs | quote }}
+            - name: STICKY_AUTH_URL
+              value: {{ printf "%s/sticky_auth" $gs | quote }}
+            - name: AUTH_URL
+              value: {{ printf "%s/auth" $gs | quote }}
+            {{- with .Values.caveDiver.defaultDatastack }}
+            - name: CDV_DEFAULT_DATASTACK
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.caveDiver.corsOrigins }}
+            - name: CDV_CORS_ORIGINS
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.caveDiver.spelunkerUrl }}
+            - name: CDV_SPELUNKER_URL
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.caveDiver.contentBaseUri }}
+            - name: CDV_CONTENT_BASE_URI
+              value: {{ . | quote }}
+            {{- end }}
+            {{- with .Values.caveDiver.featureTablesBaseUri }}
+            - name: CDV_FEATURE_TABLES_BASE_URI
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $gcs.enabled }}
+            # --- GCS L2 cache ---
+            - name: CDV_GCS_CACHE_BUCKET
+              value: {{ required "caveDiver.gcs.bucket is required when gcs.enabled" $gcs.bucket | quote }}
+            - name: CDV_GCS_CACHE_PREFIX
+              value: {{ $gcs.prefix | default "cache/" | quote }}
+            {{- end }}
+            {{- with $gcs.project }}
+            # Quota/billing project shared by every GCS-backed feature, not
+            # only the optional L2 cache.
+            - name: CDV_GCS_CACHE_PROJECT
+              value: {{ . | quote }}
+            {{- end }}
+            {{- if $hasCredentials }}
+            - name: GOOGLE_APPLICATION_CREDENTIALS
+              value: {{ printf "/var/secrets/google/%s" (.Values.caveDiver.credentialsFilename | default "google-secret.json") | quote }}
+            {{- end }}
+          {{- if or $hasCredentials $hasConfig }}
+          volumeMounts:
+          {{- if $hasCredentials }}
+            - name: google-cloud-key
+              mountPath: /var/secrets/google
+              readOnly: true
+          {{- end }}
+          {{- if $hasConfig }}
+            - name: deployment-config
+              mountPath: /app/config
+              readOnly: true
+          {{- end }}
+          {{- end }}
+          resources:
+{{ toYaml .Values.caveDiver.resources | indent 12 }}
+          # All probes hit the unauthenticated, prefixed health endpoint, which
+          # does no upstream work. The single worker serves it from the same
+          # thread pool as user requests, so a pod with every thread waiting on
+          # a slow CAVE call answers late rather than not at all. Hence:
+          #   - readiness tolerates a few slow answers before pulling the pod
+          #     from rotation (pulling it strands that pod's poll tickets);
+          #   - liveness is slower still, because a restart throws away every
+          #     cache and ticket on the pod. It is for a truly wedged process.
+          # startupProbe covers app initialization and config validation.
+          startupProbe:
+            httpGet:
+              path: /cave-diver/api/v1/healthz
+              port: 8000
+            failureThreshold: 30
+            periodSeconds: 5
+            timeoutSeconds: 3
+          readinessProbe:
+            httpGet:
+              path: /cave-diver/api/v1/healthz
+              port: 8000
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 3
+          livenessProbe:
+            httpGet:
+              path: /cave-diver/api/v1/healthz
+              port: 8000
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 6

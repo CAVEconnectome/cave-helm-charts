@@ -1,0 +1,44 @@
+{{- if .Values.caveDiver.keda.enabled }}
+apiVersion: keda.sh/v1alpha1
+kind: ScaledObject
+metadata:
+  name: cave-diver-scaledobject
+  annotations:
+    validations.keda.sh/hpa-ownership: "true"
+spec:
+  scaleTargetRef:
+    name: cave-diver
+  # Never scale to zero — cold pods pay full CAVE latency on first request.
+  minReplicaCount: {{ max 1 (.Values.caveDiver.minReplicas | default 2 | int) }}
+  maxReplicaCount: {{ .Values.caveDiver.maxReplicas | default 10 }}
+  pollingInterval: {{ .Values.caveDiver.keda.pollingSeconds | default 30 }}
+  cooldownPeriod: {{ .Values.caveDiver.keda.cooldownSeconds | default 60 }}
+  triggers:
+    # CPU only: cave-diver exposes no Prometheus /metrics, so (unlike
+    # tourguide) there is no active-requests trigger. Concurrency is threads
+    # within a pod; scale-out is pods on CPU utilization.
+    - type: cpu
+      metricType: Utilization
+      metadata:
+        value: {{ .Values.caveDiver.cpuTarget | default 80 | quote }}
+        containerName: cave-diver
+{{- else }}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: cave-diver-scaler
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: cave-diver
+  minReplicas: {{ max 1 (.Values.caveDiver.minReplicas | default 2 | int) }}
+  maxReplicas: {{ .Values.caveDiver.maxReplicas | default 10 }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.caveDiver.cpuTarget | default 80 }}
+{{- end }}

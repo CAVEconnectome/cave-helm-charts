@@ -1,0 +1,36 @@
+{{- $textFiles := .Values.caveDiver.deploymentConfig.files | default (dict) -}}
+{{- $binaryFiles := .Values.caveDiver.deploymentConfig.binaryFiles | default (dict) -}}
+{{- if or (not (empty $textFiles)) (not (empty $binaryFiles)) }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: cave-diver-config
+{{- if not (empty $textFiles) }}
+data:
+{{- range $path, $content := $textFiles }}
+{{- if or (eq (trim $path) "") (hasPrefix "/" $path) (hasSuffix "/" $path) (regexMatch "(^|/)\\.\\.(/|$)" $path) }}
+{{- fail (printf "caveDiver.deploymentConfig.files path must be a non-empty relative file path without '..': %s" $path) }}
+{{- end }}
+{{- if not (kindIs "string" $content) }}
+{{- fail (printf "caveDiver.deploymentConfig.files[%s] must be a string" $path) }}
+{{- end }}
+  text-{{ sha256sum $path | trunc 16 }}: |-
+{{ $content | indent 4 }}
+{{- end }}
+{{- end }}
+{{- if not (empty $binaryFiles) }}
+binaryData:
+{{- range $path, $content := $binaryFiles }}
+{{- if hasKey $textFiles $path }}
+{{- fail (printf "deployment config path cannot be present in both files and binaryFiles: %s" $path) }}
+{{- end }}
+{{- if or (eq (trim $path) "") (hasPrefix "/" $path) (hasSuffix "/" $path) (regexMatch "(^|/)\\.\\.(/|$)" $path) }}
+{{- fail (printf "caveDiver.deploymentConfig.binaryFiles path must be a non-empty relative file path without '..': %s" $path) }}
+{{- end }}
+{{- if not (kindIs "string" $content) }}
+{{- fail (printf "caveDiver.deploymentConfig.binaryFiles[%s] must be a base64 string" $path) }}
+{{- end }}
+  binary-{{ sha256sum $path | trunc 16 }}: {{ $content | quote }}
+{{- end }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,52 @@
+{{- $domain := .Values.cluster.domainName | required ".Values.cluster.domainName is required." -}}
+{{- $prefix := .Values.cluster.cluster_prefix | required ".Values.cluster.cluster_prefix is required." -}}
+{{- $defaultHost := printf "%s.%s" $prefix $domain -}}
+{{- $dnsEntries := .Values.cluster.dns_entries | default (list) -}}
+{{- $hosts := uniq (append $dnsEntries $defaultHost) -}}
+{{- $ing := .Values.caveDiver.ingress | default (dict) -}}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: cave-diver-ingress
+  annotations:
+    kubernetes.io/ingress.class: nginx
+    # Upper bounds only: gunicorn's own timeout is what ends a slow request.
+    nginx.ingress.kubernetes.io/proxy-read-timeout: {{ $ing.proxyReadTimeout | default 600 | quote }}
+    nginx.ingress.kubernetes.io/proxy-send-timeout: {{ $ing.proxySendTimeout | default 360 | quote }}
+    # ingress-nginx caps request bodies at 1m and answers 413 itself, before
+    # the app sees anything. Connectivity and plot requests post id lists.
+    nginx.ingress.kubernetes.io/proxy-body-size: {{ $ing.proxyBodySize | default "10m" | quote }}
+    # Do NOT add nginx.ingress.kubernetes.io/x-forwarded-prefix here (tourguide
+    # has it). This path is not rewritten, so the app already sees /cave-diver
+    # in the URL and owns that prefix; a forwarded prefix would be applied on
+    # top by the app's proxy handling and double it in every redirect.
+    #
+    # COOKIE (not ClientIP) session affinity: pins a browser to the pod that
+    # minted its /decorations/poll ticket, without collapsing institutional-NAT
+    # users (shared egress IP) onto a single pod. Throughput is unaffected —
+    # new sessions still spread across pods.
+    nginx.ingress.kubernetes.io/affinity: "cookie"
+    nginx.ingress.kubernetes.io/affinity-mode: "persistent"
+    nginx.ingress.kubernetes.io/session-cookie-name: "cave-diver-route"
+    nginx.ingress.kubernetes.io/session-cookie-path: "/cave-diver"
+    nginx.ingress.kubernetes.io/session-cookie-samesite: "Lax"
+    nginx.ingress.kubernetes.io/session-cookie-max-age: "86400"
+spec:
+  ingressClassName: nginx
+  rules:
+  # Every hostname the cluster answers on, not just <prefix>.<domain>: users
+  # reach the local services through the cluster.dns_entries aliases too, and
+  # a host missing here is a 404 from the ingress.
+  {{- range $hosts }}
+    - host: {{ . }}
+      http:
+        paths:
+          - path: /cave-diver
+            pathType: Prefix
+            backend:
+              service:
+                name: cave-diver-service
+                port:
+                  number: 80
+  {{- end }}
