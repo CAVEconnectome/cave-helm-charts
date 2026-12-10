@@ -161,7 +161,7 @@ The effective recipe catalog is a cascade, always scoped to one datastack:
 1. deployment files under `/app/config/recipes/<datastack>/`;
 2. dataset files under
    `<contentBaseUri>/recipes/<datastack>/`, overlaid by recipe id;
-3. personal recipes in the configured cache/userdata bucket.
+3. personal recipes in the userdata bucket (`caveDiver.userdata.bucket`), which is separate from the cache bucket.
 
 Set the independently updated dataset layer and feature-table catalog with:
 

@@ -171,6 +171,13 @@ spec:
             - name: CDV_GCS_CACHE_PREFIX
               value: {{ $gcs.prefix | default "cache/" | quote }}
             {{- end }}
+            {{- with (.Values.caveDiver.userdata | default dict).bucket }}
+            # --- Per-user files (personal recipes), separate from the cache ---
+            - name: CDV_GCS_USERDATA_BUCKET
+              value: {{ . | quote }}
+            - name: CDV_GCS_USERDATA_PREFIX
+              value: {{ ($.Values.caveDiver.userdata.prefix | default "userdata/") | quote }}
+            {{- end }}
             {{- with $gcs.project }}
             # Quota/billing project shared by every GCS-backed feature, not
             # only the optional L2 cache.

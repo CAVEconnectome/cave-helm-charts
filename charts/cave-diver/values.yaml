@@ -105,6 +105,16 @@ caveDiver:
     prefix: "cache/"
     project: ""          # optional billing/quota project for every GCS source
 
+  # --- Optional per-user files (personal recipes) ---
+  # A bucket of its own, never the cache bucket: these are the only copy of
+  # something a user made, and the cache bucket deletes objects on a schedule.
+  # Objects live at <prefix><user_id>/<datastack>/<id>.yaml. Empty bucket →
+  # personal recipes stay in each user's browser. Independent of gcs.enabled.
+  # Needs an app image that reads CDV_GCS_USERDATA_BUCKET (after v2.2.9).
+  userdata:
+    bucket: ""
+    prefix: "userdata/"
+
   # Dataset-managed content changes independently of the deployment. Recipes
   # are read from <contentBaseUri>/recipes/<datastack>/*.yaml; feature-table
   # manifests use <featureTablesBaseUri>/feature_tables/<datastack>/*.yaml.
