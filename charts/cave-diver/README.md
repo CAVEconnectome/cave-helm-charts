@@ -72,12 +72,19 @@ chart supplies no service credential and there is none to configure.
   as user requests. Readiness allows a few slow answers; liveness is slower
   again, because a restart discards every cache and ticket on the pod.
 - **Memory.** `cacheMemoryBudgetMb` (256) caps all in-process caches
-  together; the least-recently-used entry is evicted over it. The default
-  1Gi limit assumes that budget (about 180 MB idle plus ~2.3x the cached
-  bytes). Raise the two together.
-- **Node pool.** Defaults to `cluster.lightweightPool`, with the dash apps.
-  The in-process caches front the GCS cache, so losing a pod to preemption
-  costs re-reads only; enable `caveDiver.gcs` for that to hold.
+  together; the least-recently-used entry is evicted over it. Measured on
+  v1dd with image 2.2.9 under the default 1Gi limit: about 160 MiB idle and
+  a peak near 610 MiB with every allowed table attached and 8 concurrent
+  requests. Raise the limit and the budget together.
+- **Node pool.** Defaults to `cluster.standardPool`. The pod needs 768Mi
+  unrequested on a node, which an `e2-small` lightweight node does not
+  have (pods stay Pending with `NotTriggerScaleUp ... Insufficient
+  memory`). Set `caveDiver.nodePool` to a preemptible pool with larger
+  nodes, such as `cluster.meshPool`, to pay less: the in-process caches
+  front the GCS cache, so losing a pod costs re-reads only. Enable
+  `caveDiver.gcs` for that to hold.
+- **Operator guide.** The ordered checklist for turning the service on is
+  `docs/deploying.md` in the cave-diver repository.
 - **Cookie session affinity** (Ingress) pins a browser to a pod so its poll
   finds its ticket. Cookie — not ClientIP — so institutional-NAT users (one
   shared egress IP) still spread across pods, and throughput is unaffected.
