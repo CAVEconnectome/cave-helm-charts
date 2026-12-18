@@ -2766,6 +2766,15 @@ entries:
     version: 0.31.1
   pychunkedgraph:
   - apiVersion: v2
+    appVersion: 2.21.2
+    created: "2026-12-18T17:09:05.441879862Z"
+    description: A Helm chart for CAVE pychunkedgraph services on Kubernetes
+    digest: 71311885e82bf0a5154b9047cc315497de8b7ce1bba3c414b15c85879585f087
+    name: pychunkedgraph
+    urls:
+    - https://github.com/CAVEconnectome/cave-helm-charts/releases/download/pychunkedgraph-2.21.2/pychunkedgraph-2.21.2.tgz
+    version: 2.21.2
+  - apiVersion: v2
     appVersion: 2.20.0
     created: "2026-10-02T15:40:39.329901234Z"
     description: A Helm chart for CAVE pychunkedgraph services on Kubernetes
@@ -3452,4 +3461,4 @@ entries:
     urls:
     - https://github.com/CAVEconnectome/cave-helm-charts/releases/download/tourguide-0.2.1/tourguide-0.2.1.tgz
     version: 0.2.1
-generated: "2026-12-10T21:50:13.979777243Z"
+generated: "2026-12-18T17:09:05.442455961Z"
