@@ -44,6 +44,18 @@ spec:
               value: {{ printf "%s/auth" (required "cluster.globalServer required" .Values.cluster.globalServer) | quote }}
             - name: INFO_URL
               value: {{ printf "%s/info" (required "cluster.globalServer required" .Values.cluster.globalServer) | quote }}
+            # Flask SECRET_KEY / CSRF key read by config.cfg, from the secret
+            # secret-auto-csrf.yaml generates once and then reuses.
+            - name: INFOSERVICE_CSRF_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: infoservice-auto-secret
+                  key: INFOSERVICE_CSRF_SECRET_KEY
+            - name: INFOSERVICE_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: infoservice-auto-secret
+                  key: INFOSERVICE_SECRET_KEY
             - name: DAF_CREDENTIALS
               value: {{ printf "/home/nginx/.cloudvolume/secrets/%s" (.Values.infoservice.caveSecretFilename | default "cave-secret.json") | quote }}
             - name: SQLALCHEMY_DATABASE_URI
