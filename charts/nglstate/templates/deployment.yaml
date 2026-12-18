@@ -1,3 +1,7 @@
+{{- $raw := .Values.nglstate.tag | default .Values.nglstate.version | default .Chart.AppVersion -}}
+{{- $tag := ternary $raw (printf "v%s" $raw) (hasPrefix "v" $raw) -}}
+{{- $repo := .Values.nglstate.repo | default "neuroglancerjsonserver" -}}
+{{- $defaultImage := printf "%s/%s:%s" .Values.cluster.dockerRegistry $repo $tag -}}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -15,13 +19,9 @@ spec:
       volumes:
         - name: google-cloud-key
           secret:
-            secretName: {{ .Values.nglstate.nglstateServiceAccountSecret | required "nglstate.nglstateServiceAccountSecret is required" }}
+            secretName: {{ .Values.nglstate.nglstateServiceAccountSecret | default "nglstate-google-cloud-key" }}
       containers:
         - name: neuroglancerjsonserver
-          {{- $raw := .Values.nglstate.tag | default .Values.nglstate.version | default .Chart.AppVersion -}}
-          {{- $tag := ternary $raw (printf "v%s" $raw) (hasPrefix "v" $raw) -}}
-          {{- $repo := .Values.nglstate.repo | default "neuroglancerjsonserver" -}}
-          {{- $defaultImage := printf "%s/%s:%s" .Values.cluster.dockerRegistry $repo $tag -}}
           image: {{ .Values.nglstate.image | default $defaultImage }}
           imagePullPolicy: Always
           ports:

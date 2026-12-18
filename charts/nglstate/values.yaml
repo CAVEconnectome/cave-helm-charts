@@ -7,7 +7,13 @@ nglstate:
     proxyBodySize: "10m"
   # tag: ""
   replicas: 1
+  # Name of an existing Kubernetes secret holding google-secret.json. Leave blank
+  # to have the chart build nglstate-google-cloud-key from secretFiles instead.
   nglstateServiceAccountSecret: ""
+  # Files for that secret, e.g. resolved by helmfile from Secret Manager:
+  #   - name: google-secret.json
+  #     value: "ref+gcpsecrets://<project>/<secret>"
+  secretFiles: []
   googleSecretFilename: google-secret.json
   jsonDbTableName: "ngl_state"
   bucketPath: ""
